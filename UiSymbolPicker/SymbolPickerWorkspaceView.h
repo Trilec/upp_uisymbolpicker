@@ -36,6 +36,7 @@ public:
 	void SetCatalog(SymbolPickerCatalog* catalog);
 	void SetCommands(SymbolPickerCommandStack* commands);
 	void RefreshFromModel();
+	bool OpenProject(const String& path) { return file_actions_.LoadProjectPath(path); }
 	bool RunSearchSmokeTests(String& error);
 
 	SymbolPickerDragGallery& GetLibraryGallery() { return library_gallery_; }

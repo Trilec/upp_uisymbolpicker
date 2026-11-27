@@ -9,7 +9,9 @@ uses
 	plugin/bmp,
 	plugin/z,
 	Utilities/IconExportCore,
-	Ui;
+	Ui,
+	Ui/UiFileBrowser,
+	Ui/UiOsFileDialog;
 
 file
 	Utilities/SymbolPickerMaintenance.h,
@@ -50,6 +52,8 @@ file
 	SymbolPickerImlExport.h,
 	SymbolPickerImlExport.cpp,
 	SymbolPickerUiCatalogAdapter.h,
+	SymbolPickerBrowser.h,
+	SymbolPickerBrowser.cpp,
 	SymbolPickerFileActions.h,
 	SymbolPickerFileActions.cpp,
 	SymbolPickerGesture.h,

@@ -21,6 +21,16 @@ int SymbolPickerDragGallery::HitTestVisibleItem(Point p) const
 	return -1;
 }
 
+void SymbolPickerDragGallery::RightDown(Point p, dword keyflags)
+{
+	const int item = HitTestVisibleItem(p);
+	if(item >= 0 && WhenItemMenu) {
+		WhenItemMenu(item);
+		return;
+	}
+	UiGallery::RightDown(p, keyflags);
+}
+
 void SymbolPickerDragGallery::LeftDown(Point p, dword keyflags)
 {
 	int hit = HitTestVisibleItem(p);

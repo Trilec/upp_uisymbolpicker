@@ -24,12 +24,14 @@ public:
 	const String& GetDragCatalogId() const { return drag_catalog_id_; }
 	int GetDragCollectionIndex() const { return drag_collection_index_; }
 
+	Event<int> WhenItemMenu;
 	Event<> WhenDragStart;
 	Event<Point> WhenDragMove;
 	Event<SymbolPickerGestureResult> WhenDragFinished;
 	Event<const Vector<String>&> WhenFilesDropped;
 	virtual void DragAndDrop(Point p, PasteClip& clip) override;
 
+	virtual void RightDown(Point p, dword keyflags) override;
 	virtual void LeftDown(Point p, dword keyflags) override;
 	virtual void LeftDrag(Point p, dword keyflags) override;
 	virtual void MouseMove(Point p, dword keyflags) override;

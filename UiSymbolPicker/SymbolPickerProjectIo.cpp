@@ -249,6 +249,53 @@ bool LoadSymbolPickerProjectJson(const String& path, SymbolPickerProject& out, S
 	return true;
 }
 
+int CountMissingSymbolPickerCustomAssets(const SymbolPickerProject& project)
+{
+	int missing = 0;
+	for(const auto& asset : project.custom_assets)
+		if(!FileExists(asset.file_path))
+			++missing;
+	return missing;
+}
+
+static String RelinkFilenameKey(const String& path)
+{
+	String name = GetFileName(path);
+#ifdef PLATFORM_WIN32
+	return ToLower(name);
+#else
+	return name;
+#endif
+}
+
+int RelinkSymbolPickerCustomAssets(SymbolPickerProject& project, const String& folder)
+{
+	if(!DirectoryExists(folder))
+		return 0;
+
+	// A flat folder can only identify a source uniquely by its filename.
+	VectorMap<String, int> missing;
+	for(const auto& asset : project.custom_assets)
+		if(!FileExists(asset.file_path))
+			++missing.GetAdd(RelinkFilenameKey(asset.file_path), 0);
+
+	const String directory = GetFullPath(folder);
+	int relinked = 0;
+	for(auto& asset : project.custom_assets) {
+		if(FileExists(asset.file_path))
+			continue;
+		const String name = GetFileName(asset.file_path);
+		if(name.IsEmpty() || missing.Get(RelinkFilenameKey(asset.file_path), 0) != 1)
+			continue;
+		const String replacement = AppendFileName(directory, name);
+		if(FileExists(replacement)) {
+			asset.file_path = replacement;
+			++relinked;
+		}
+	}
+	return relinked;
+}
+
 bool RunSymbolPickerProjectIoSmokeTests(const SymbolPickerCatalog& catalog, String& error)
 {
 	error.Clear();
@@ -415,6 +462,39 @@ bool RunSymbolPickerProjectIoSmokeTests(const SymbolPickerCatalog& catalog, Stri
 		error = "Loaded fake unresolved item did not stay unresolved.";
 		return false;
 	}
+	// Use the already-written project as a file fixture for the path-only resolver.
+	const String name = GetFileName(path);
+	const String old_folder = path + ".missing";
+	const String old_path = AppendFileName(old_folder, name);
+	const String unmatched = AppendFileName(old_folder, name + ".unmatched");
+	auto& moved = loaded.custom_assets.Add();
+	moved.catalog_id = "custom/moved";
+	moved.file_path = old_path;
+	moved.display_name = "Moved asset";
+	auto& absent = loaded.custom_assets.Add();
+	absent.catalog_id = "custom/absent";
+	absent.file_path = unmatched;
+	const String folder = GetFileFolder(path);
+	if(CountMissingSymbolPickerCustomAssets(loaded) != 2 ||
+	   RelinkSymbolPickerCustomAssets(loaded, folder) != 1 ||
+	   CountMissingSymbolPickerCustomAssets(loaded) != 1 ||
+	   loaded.custom_assets[0].catalog_id != "custom/moved" ||
+	   loaded.custom_assets[0].display_name != "Moved asset" ||
+	   loaded.custom_assets[1].file_path != unmatched ||
+	   !FileExists(loaded.custom_assets[0].file_path)) {
+		error = "Relinking a folder did not preserve original identities or unresolved files.";
+		DeleteFile(path);
+		return false;
+	}
+	loaded.custom_assets[0].file_path = old_path;
+	loaded.custom_assets[1].file_path = AppendFileName(old_folder + "-other", name);
+	if(RelinkSymbolPickerCustomAssets(loaded, folder) != 0 ||
+	   CountMissingSymbolPickerCustomAssets(loaded) != 2) {
+		error = "Relinking mapped ambiguous duplicate filenames.";
+		DeleteFile(path);
+		return false;
+	}
+
 	DeleteFile(path);
 	return true;
 }

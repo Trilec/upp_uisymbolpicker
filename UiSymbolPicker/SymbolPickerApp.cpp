@@ -58,8 +58,10 @@ bool SymbolPickerApp::Init(String& error, bool run_tests)
 	LoadSymbolPickerAssetFolders(catalog_, AppendFileName(GetExeFolder(), "assets"));
 	Wire();
 	model_.SetProjectName("SymbolPicker Project");
-	if(model_.GetCollections().IsEmpty())
+	if(model_.GetCollections().IsEmpty()) {
 		model_.CreateCollection("Collection 1");
+		model_.MarkCollectionsSaved();
+	}
 	if(kEnableLocalDemoData)
 		SeedDemoData();
 	return true;

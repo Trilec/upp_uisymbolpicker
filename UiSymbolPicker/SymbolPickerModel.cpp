@@ -394,7 +394,7 @@ SymbolPickerProject SymbolPickerModel::ExportProject() const
 	return project;
 }
 
-bool SymbolPickerModel::LoadProject(const SymbolPickerProject& project)
+bool SymbolPickerModel::LoadProject(const SymbolPickerProject& project, bool assets_relinked)
 {
 	project_name_ = TrimBoth(project.project_name);
 	project_comment_ = project.comment;
@@ -420,14 +420,14 @@ bool SymbolPickerModel::LoadProject(const SymbolPickerProject& project)
 	collections_.Clear();
 	for(const auto& collection : project.collections) {
 		SymbolPickerCollection copy = CopyCollectionModel(collection);
-		copy.dirty = false;
+		copy.dirty = assets_relinked;
 		collections_.Add(pick(copy));
 	}
 	if(collections_.IsEmpty()) {
 		SymbolPickerCollection& collection = collections_.Add();
 		collection.name = "Collection 1";
 		collection.file_path = project.file_path;
-		collection.dirty = false;
+		collection.dirty = assets_relinked;
 		active_collection_index_ = 0;
 	}
 	else if(project.active_collection_index >= 0 && project.active_collection_index < collections_.GetCount())

@@ -4,6 +4,8 @@
 #include "SymbolPickerUppExport.h"
 #include "SymbolPickerImlExport.h"
 #include "SymbolPickerCustomAssets.h"
+#include "SymbolPickerBrowser.h"
+#include <Ui/UiOsFileDialog/UiOsFileDialog.h>
 #include "SymbolPickerImageRender.h"
 
 namespace Upp {
@@ -33,11 +35,6 @@ String StripProjectSuffixes(String path)
 String EnsureProjectExtension(String path)
 {
 	return StripProjectSuffixes(path) + kProjectExtension;
-}
-
-String StripProjectExtension(String name)
-{
-	return StripProjectSuffixes(name);
 }
 
 String EnsureFileExtension(String path, const String& ext)
@@ -193,7 +190,7 @@ void SymbolPickerFileActions::ValidateLoadedProject(SymbolPickerProject& project
 		project.active_collection_index = 0;
 }
 
-void SymbolPickerFileActions::ShowExportComplete(const String& file_name, const String& folder, const String& detail) const
+void SymbolPickerFileActions::ShowFileComplete(const String& file_name, const String& folder, const String& detail) const
 {
 	String message = "[*+110 " + DeQtf(file_name) + "]&[+85 " + DeQtf(folder) + "]";
 	if(!detail.IsEmpty())
@@ -210,20 +207,13 @@ bool SymbolPickerFileActions::SaveProject(bool save_as)
 
 	String path = model_->GetProjectFilePath();
 	if(save_as || path.IsEmpty()) {
-		FileSel fs;
-		fs.Type("Symbol Picker project", "*.symbolpicker");
-		fs.Type("Legacy JSON project", "*.uppicons.json *.json");
-		fs.AllFilesType();
-		fs.DefaultExt("symbolpicker");
-		String dir = PreferredDialogDir(path);
-		fs.ActiveDir(dir);
-		String base_name = model_->GetProjectName();
+		String base_name = path.IsEmpty() ? model_->GetProjectName() : GetFileName(path);
 		if(base_name.IsEmpty())
 			base_name = "symbolpicker_project";
-		fs.PreSelect(AppendFileName(dir, StripProjectExtension(base_name)));
-		if(!fs.ExecuteSaveAs(BuildProjectDialogTitle("Save")))
+		path = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Save, BuildProjectDialogTitle("Save"),
+			PreferredDialogDir(path), EnsureProjectExtension(base_name), EnsureProjectExtension);
+		if(path.IsEmpty())
 			return false;
-		path = EnsureProjectExtension(~fs);
 	}
 	else
 		path = EnsureProjectExtension(path);
@@ -244,55 +234,89 @@ bool SymbolPickerFileActions::SaveProject(bool save_as)
 	if(model_->GetProjectName().IsEmpty())
 		model_->SetProjectName(project.project_name);
 	model_->MarkCollectionsSaved();
-	PromptOK(Format("Saved project:\n%s", path));
+	ShowFileComplete(GetFileName(path), GetFileFolder(path));
+	return true;
+}
+
+bool SymbolPickerFileActions::ConfirmSaveChanges()
+{
+	if(model_)
+		for(const auto& collection : model_->GetCollections())
+			if(collection.dirty) {
+				const int choice = PromptSaveDontSaveCancel("Save changes to the project?");
+				return choice == 0 || (choice > 0 && SaveProject());
+			}
 	return true;
 }
 
 bool SymbolPickerFileActions::LoadProject()
 {
-	if(!model_ || !commands_) {
+	if(!model_ || !catalog_ || !commands_) {
 		Exclamation("SymbolPicker is not fully wired.");
 		return false;
 	}
+	const String path = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Open,
+		BuildProjectDialogTitle("Load"), PreferredDialogDir(model_->GetProjectFilePath()));
+	return !path.IsEmpty() && LoadProjectPath(path, true);
+}
 
-	FileSel fs;
-	fs.Type("Symbol Picker project", "*.symbolpicker");
-		fs.Type("Legacy JSON project", "*.uppicons.json *.json");
-		fs.AllFilesType();
-	fs.ActiveDir(PreferredDialogDir(model_->GetProjectFilePath()));
-	if(!fs.ExecuteOpen(BuildProjectDialogTitle("Load")))
+bool SymbolPickerFileActions::LoadProjectPath(const String& path, bool show_loaded)
+{
+	if(!model_ || !catalog_ || !commands_)
 		return false;
-
-	String path = ~fs;
 	SymbolPickerProject project;
-	String error;
-	if(!LoadSymbolPickerProjectJson(path, project, error)) {
-		Exclamation(error);
+	const auto read_project = [&] {
+		String error;
+		if(LoadSymbolPickerProjectJson(path, project, error))
+			return true;
+		Exclamation(DeQtf(error));
 		return false;
-	}
+	};
+	if(!read_project() || !ConfirmSaveChanges())
+		return false;
+	if(PathIsEqual(path, model_->GetProjectFilePath()) && !read_project())
+		return false;
 	if(project.project_name.IsEmpty())
 		project.project_name = GetFileTitle(path);
 	project.file_path = path;
+
+	const int missing = CountMissingSymbolPickerCustomAssets(project);
+	int recovered = 0;
+	if(missing && PromptYesNo(Format("%d original file%s could not be found.&Choose the folder containing the originals?",
+	                                 missing, missing == 1 ? "" : "s"))) {
+		const String folder = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Folder,
+			"Choose the folder containing the original files", PreferredDialogDir(path));
+		if(!folder.IsEmpty())
+			recovered = RelinkSymbolPickerCustomAssets(project, folder);
+	}
+
 	catalog_->SetCustomAssets(project.custom_assets);
 	ValidateLoadedProject(project);
 	WhenCatalogChanged();
-	if(!model_->LoadProject(project))
+	if(!model_->LoadProject(project, recovered > 0))
 		return false;
 	commands_->Clear();
-	PromptOK(Format("Loaded project:\n%s", path));
+	if(show_loaded || missing) {
+		String detail;
+		if(missing)
+			detail = Format("Recovered: %d   Still missing: %d", recovered,
+			                CountMissingSymbolPickerCustomAssets(project));
+		if(recovered)
+			detail << ". Save the project to keep the updated paths.";
+		ShowFileComplete(GetFileName(path), GetFileFolder(path), detail);
+	}
 	return true;
 }
 
 bool SymbolPickerFileActions::ImportCustomAssets()
 {
-	FileSel fs;
-	fs.Type("SVG and images", "*.svg *.png *.jpg *.jpeg *.bmp *.gif");
-	fs.Multi();
-	fs.ActiveDir(PreferredDialogDir(model_->GetProjectFilePath()));
-	if(!fs.ExecuteOpen("Import SVG or images")) return false;
-	Vector<String> paths;
-	for(int i = 0; i < fs.GetCount(); ++i) paths.Add(fs[i]);
-	return ImportCustomFiles(paths);
+	if(!model_)
+		return false;
+	UiOsFileDialog dialog;
+	dialog.SetTitle("Import SVG or images").SetMode(UiOsFileDialog::Mode::OpenFiles)
+	      .SetInitialDirectory(PreferredDialogDir(model_->GetProjectFilePath()))
+	      .AddFilter("SVG and images", "*.svg;*.png;*.jpg;*.jpeg;*.bmp;*.gif");
+	return dialog.Execute() && ImportCustomFiles(dialog.GetPaths());
 }
 
 bool SymbolPickerFileActions::ImportCustomFiles(const Vector<String>& paths)
@@ -376,46 +400,29 @@ bool SymbolPickerFileActions::ExportText(SymbolPickerExportScope scope)
 		return false;
 	}
 
-	FileSel fs;
-	String ext = MakeExportDefaultExtension();
-	String type_name = "Text file";
-	String type_filter = "*.txt";
-	switch(model_->GetExportType()) {
-	case SymbolPickerExportType::CppSnippet: type_name = "C++ source"; type_filter = "*.cpp"; break;
-	case SymbolPickerExportType::UppRawHeader:
-	case SymbolPickerExportType::UppRleHeader: type_name = "U++ header"; type_filter = "*.h"; break;
-	case SymbolPickerExportType::UppIml: type_name = "U++ IML"; type_filter = "*.iml"; break;
-	default: break;
-	}
-	fs.Type(type_name, type_filter);
-	fs.DefaultExt(ext.Mid(1));
-	String dir = PreferredDialogDir(model_->GetProjectFilePath());
-	fs.ActiveDir(dir);
-	fs.PreSelect(AppendFileName(dir, MakeExportDefaultName(scope) + ext));
-	if(!fs.ExecuteSaveAs(BuildProjectDialogTitle("Export")))
+	const String ext = MakeExportDefaultExtension();
+	const String path = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Save,
+		BuildProjectDialogTitle("Export"), PreferredDialogDir(model_->GetProjectFilePath()),
+		MakeExportDefaultName(scope) + ext,
+		[ext](String path) { return EnsureFileExtension(path, ext); });
+	if(path.IsEmpty())
 		return false;
-
-	String path = EnsureFileExtension(~fs, ext);
 	if(!SaveFile(path, text)) {
 		Exclamation(Format("Could not write export file:\n%s", path));
 		return false;
 	}
-	ShowExportComplete(GetFileName(path), GetFileFolder(path), WarningDetail(warnings, GetFileFolder(path)));
+	ShowFileComplete(GetFileName(path), GetFileFolder(path), WarningDetail(warnings, GetFileFolder(path)));
 	return true;
 }
 
 bool SymbolPickerFileActions::ExportImlLibrary(SymbolPickerExportScope scope)
 {
-	FileSel fs;
-	fs.Type("U++ IML library header", "*.h");
-	fs.DefaultExt("h");
-	String dir = PreferredDialogDir(model_->GetProjectFilePath());
-	fs.ActiveDir(dir);
-	fs.PreSelect(AppendFileName(dir, MakeExportDefaultName(scope) + ".h"));
-	if(!fs.ExecuteSaveAs(BuildProjectDialogTitle("Export IML Library")))
+	const String header_path = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Save,
+		BuildProjectDialogTitle("Export IML Library"), PreferredDialogDir(model_->GetProjectFilePath()),
+		MakeExportDefaultName(scope) + ".h",
+		[](String path) { return EnsureFileExtension(path, ".h"); }, ".iml");
+	if(header_path.IsEmpty())
 		return false;
-
-	String header_path = EnsureFileExtension(~fs, ".h");
 	String base = GetFileTitle(header_path);
 	String iml_path = AppendFileName(GetFileFolder(header_path), base + ".iml");
 	SymbolPickerProject project = model_->ExportProject();
@@ -435,21 +442,18 @@ bool SymbolPickerFileActions::ExportImlLibrary(SymbolPickerExportScope scope)
 		Exclamation(Format("Could not write library header:\n%s", header_path));
 		return false;
 	}
-	ShowExportComplete(GetFileName(header_path) + " + " + GetFileName(iml_path),
+	ShowFileComplete(GetFileName(header_path) + " + " + GetFileName(iml_path),
 		GetFileFolder(header_path), WarningDetail(warnings, GetFileFolder(header_path)));
 	return true;
 }
 
 bool SymbolPickerFileActions::ExportSvgFiles(SymbolPickerExportScope scope)
 {
-	FileSel fs;
-	fs.Type("Folder", ".*");
-	String dir = PreferredDialogDir(model_->GetProjectFilePath());
-	fs.ActiveDir(dir);
-	if(!fs.ExecuteSelectDir(BuildProjectDialogTitle(scope == SymbolPickerExportScope::AllCollections ? "Export All SVG" : "Export SVG")))
+	const String output_folder = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Folder,
+		BuildProjectDialogTitle(scope == SymbolPickerExportScope::AllCollections ? "Export All SVG" : "Export SVG"),
+		PreferredDialogDir(model_->GetProjectFilePath()));
+	if(output_folder.IsEmpty())
 		return false;
-
-	String output_folder = ~fs;
 	Vector<String> warnings;
 	int written = 0, skipped = 0;
 	SymbolPickerProject project = model_->ExportProject();
@@ -462,20 +466,17 @@ bool SymbolPickerFileActions::ExportSvgFiles(SymbolPickerExportScope scope)
 	String warning_detail = WarningDetail(warnings, output_folder);
 	if(!warning_detail.IsEmpty())
 		detail << " | " << warning_detail;
-	ShowExportComplete(Format("%d SVG file%s", written, written == 1 ? "" : "s"), output_folder, detail);
+	ShowFileComplete(Format("%d SVG file%s", written, written == 1 ? "" : "s"), output_folder, detail);
 	return true;
 }
 
 bool SymbolPickerFileActions::ExportPngFiles(SymbolPickerExportScope scope)
 {
-	FileSel fs;
-	fs.Type("Folder", ".*");
-	String dir = PreferredDialogDir(model_->GetProjectFilePath());
-	fs.ActiveDir(dir);
-	if(!fs.ExecuteSelectDir(BuildProjectDialogTitle(scope == SymbolPickerExportScope::AllCollections ? "Export All PNG" : "Export PNG")))
+	const String output_folder = BrowseSymbolPickerPath(SymbolPickerBrowseMode::Folder,
+		BuildProjectDialogTitle(scope == SymbolPickerExportScope::AllCollections ? "Export All PNG" : "Export PNG"),
+		PreferredDialogDir(model_->GetProjectFilePath()));
+	if(output_folder.IsEmpty())
 		return false;
-
-	String output_folder = ~fs;
 	Vector<String> warnings;
 	int written = 0, skipped = 0;
 	SymbolPickerProject project = model_->ExportProject();
@@ -488,7 +489,7 @@ bool SymbolPickerFileActions::ExportPngFiles(SymbolPickerExportScope scope)
 	String warning_detail = WarningDetail(warnings, output_folder);
 	if(!warning_detail.IsEmpty())
 		detail << " | " << warning_detail;
-	ShowExportComplete(Format("%d PNG file%s", written, written == 1 ? "" : "s"), output_folder, detail);
+	ShowFileComplete(Format("%d PNG file%s", written, written == 1 ? "" : "s"), output_folder, detail);
 	return true;
 }
 

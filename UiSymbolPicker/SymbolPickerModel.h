@@ -102,7 +102,7 @@ public:
 	bool AddCustomAsset(const SymbolPickerCustomAsset& asset);
 	void MarkCollectionsSaved();
 	SymbolPickerProject ExportProject() const;
-	bool LoadProject(const SymbolPickerProject& project);
+	bool LoadProject(const SymbolPickerProject& project, bool assets_relinked = false);
 
 	UiThemePreset GetThemePreset() const { return theme_preset_; }
 	SymbolPickerIconStyle GetIconStyle() const { return icon_style_; }

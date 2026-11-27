@@ -1,6 +1,7 @@
 #include "SymbolPickerUtilities.h"
 #include "SymbolPickerMaintenance.h"
 #include "../SymbolPickerGeneratedCatalog.h"
+#include "../SymbolPickerBrowser.h"
 
 namespace Upp {
 namespace {
@@ -26,11 +27,16 @@ struct FormRow {
 		box.Add(label).Fixed(DPI(150)); box.Add(edit).Expand(1); box.Add(browse).Fixed(DPI(82));
 		parent.Add(box).Fixed(DPI(32));
 		browse.WhenAction = [this, file] {
-			FileSel selector;
-			if(file) { selector.Type("Symbol Picker / metadata", "*.symbolpicker *.json"); selector.AllFilesType(); }
-			selector <<= AsString(edit.GetData());
-			if(file ? selector.ExecuteOpen() : selector.ExecuteSelectDir()) edit.SetData(~selector);
-			edit.WhenAction();
+			const String initial = Text();
+			const String folder = DirectoryExists(initial) ? initial : GetFileFolder(initial);
+			const String path = BrowseSymbolPickerPath(
+				file ? SymbolPickerBrowseMode::Open : SymbolPickerBrowseMode::Folder,
+				file ? "Choose a project or metadata file" : "Choose a folder", folder,
+				file && FileExists(initial) ? GetFileName(initial) : String());
+			if(!path.IsEmpty()) {
+				edit.SetData(path);
+				edit.WhenAction();
+			}
 		};
 	}
 	String Text() const { return TrimBoth(AsString(edit.GetData())); }

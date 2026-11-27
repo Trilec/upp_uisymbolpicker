@@ -94,32 +94,37 @@ GUI_APP_MAIN
 		SetExitCode(SaveSymbolPickerProjectJson(project, args[1], error) ? 0 : 1);
 		return;
 	}
-	if(args.GetCount() >= 2 && (args[0] == "--project" || args[0] == "--export-project")) {
+	if(args.GetCount() >= 2 && args[0] == "--export-project") {
+		if(args.GetCount() != 3) { SetExitCode(1); return; }
 		SymbolPickerProject project;
-		if(!LoadSymbolPickerProjectJson(args[1], project, error)) { if(!headless) Exclamation(error); SetExitCode(1); return; }
+		if(!LoadSymbolPickerProjectJson(args[1], project, error)) { SetExitCode(1); return; }
 		app.GetCatalog().SetCustomAssets(project.custom_assets);
-		app.GetView().SetCatalog(&app.GetCatalog());
 		for(auto& collection : project.collections)
-			for(auto& item : collection.items)
-				item.unresolved = !app.GetCatalog().FindByCatalogId(item.catalog_id) || !app.GetCatalog().FindByCatalogId(item.catalog_id)->available;
-		if(args[0] == "--export-project") {
-			if(args.GetCount() != 3) { SetExitCode(1); return; }
-			String target = ForceExt(args[2], ".h");
-			String iml_path = ForceExt(target, ".iml");
-			String iml, header;
-			Vector<String> warnings;
-			bool ok = BuildSymbolPickerUppImlLibrary(project, app.GetCatalog(), SymbolPickerExportScope::AllCollections,
-				iml_path, iml, header, &warnings);
-			String warning_text;
-			for(const auto& warning : warnings) warning_text << warning << '\n';
-			if(!warning_text.IsEmpty()) SaveFile(ForceExt(target, ".warnings.txt"), warning_text);
-			SetExitCode(ok && SaveFile(iml_path, iml) && SaveFile(target, header) && warnings.IsEmpty() ? 0 : 1);
-			return;
-		}
-		app.GetModel().LoadProject(project);
-		app.GetModel().SetProjectFilePath(args[1]);
-		app.GetModel().MarkCollectionsSaved();
-		app.GetCommands().Clear();
+			for(auto& item : collection.items) {
+				const auto* entry = app.GetCatalog().FindByCatalogId(item.catalog_id);
+				item.unresolved = !entry || !entry->available;
+			}
+		String target = ForceExt(args[2], ".h");
+		String iml_path = ForceExt(target, ".iml");
+		String iml, header;
+		Vector<String> warnings;
+		bool ok = BuildSymbolPickerUppImlLibrary(project, app.GetCatalog(), SymbolPickerExportScope::AllCollections,
+			iml_path, iml, header, &warnings);
+		String warning_text;
+		for(const auto& warning : warnings) warning_text << warning << '\n';
+		if(!warning_text.IsEmpty()) SaveFile(ForceExt(target, ".warnings.txt"), warning_text);
+		SetExitCode(ok && SaveFile(iml_path, iml) && SaveFile(target, header) && warnings.IsEmpty() ? 0 : 1);
+		return;
+	}
+
+	String project_path;
+	if(args.GetCount() >= 2 && args[0] == "--project")
+		project_path = args[1];
+	else if(args.GetCount() == 1 && ToLower(GetFileExt(args[0])) == ".symbolpicker")
+		project_path = args[0];
+	if(!project_path.IsEmpty() && !app.GetView().OpenProject(GetFullPath(project_path))) {
+		SetExitCode(1);
+		return;
 	}
 	app.Run();
 }

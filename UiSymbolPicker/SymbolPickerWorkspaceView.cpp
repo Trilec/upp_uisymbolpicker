@@ -474,7 +474,11 @@ void SymbolPickerWorkspaceView::WireActions()
 	};
 	help_button_.WhenAction = [=] { ShowSymbolPickerHelp(help_window_); };
 	utilities_button_.WhenAction = [=] { ShowSymbolPickerUtilities(utilities_window_, model_ ? model_->GetProjectFilePath() : String()); };
-	exit_button_.WhenAction = [=] { Close(); };
+	WhenClose = [this] {
+		if(file_actions_.ConfirmSaveChanges())
+			Close();
+	};
+	exit_button_.WhenAction = [this] { WhenClose(); };
 
 	categories_filter_.WhenChange = [=] {
 		if(!syncing_)
@@ -534,6 +538,14 @@ void SymbolPickerWorkspaceView::WireActions()
 		String id = library_projection_.GetCatalogId(library_gallery_.GetCursor());
 		if(!id.IsEmpty())
 			AddLibrarySelectionToCollection(id);
+	};
+	library_gallery_.WhenItemMenu = [this](int index) {
+		const String id = library_projection_.GetCatalogId(index);
+		if(id.IsEmpty())
+			return;
+		MenuBar::Execute(this, [this, id](Bar& menu) {
+			menu.Add("Add to collection", [this, id] { AddLibrarySelectionToCollection(id); });
+		}, GetMousePos());
 	};
 	library_gallery_.WhenDragStart = [=] {
 		String id = library_gallery_.GetDragCatalogId();

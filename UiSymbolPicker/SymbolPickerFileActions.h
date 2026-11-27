@@ -18,7 +18,9 @@ public:
 		SymbolPickerCommandStack* commands);
 
 	bool SaveProject(bool save_as = false);
+	bool ConfirmSaveChanges();
 	bool LoadProject();
+	bool LoadProjectPath(const String& path, bool show_loaded = false);
 	bool ImportCustomAssets();
 	bool ImportCustomFiles(const Vector<String>& paths);
 	Event<> WhenCatalogChanged;
@@ -31,7 +33,7 @@ private:
 	String MakeExportDefaultName(SymbolPickerExportScope scope) const;
 	String BuildExportText(SymbolPickerExportScope scope, Vector<String>* warnings = nullptr) const;
 	void ValidateLoadedProject(SymbolPickerProject& project) const;
-	void ShowExportComplete(const String& file_name, const String& folder, const String& detail = String()) const;
+	void ShowFileComplete(const String& file_name, const String& folder, const String& detail = String()) const;
 	bool ExportText(SymbolPickerExportScope scope);
 	bool ExportImlLibrary(SymbolPickerExportScope scope);
 	bool ExportSvgFiles(SymbolPickerExportScope scope);
